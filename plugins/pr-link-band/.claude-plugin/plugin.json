@@ -1,1 +1,1 @@
-{ "name": "pr-link-band", "version": "0.1.0", "description": "Shows the pull request for the current branch as a link above the chat box", "types": "./types/index.d.ts" }
+{ "name": "pr-link-band", "version": "0.2.0", "description": "Shows the pull request for the current branch and its ticket as links above the chat box", "types": "./types/index.d.ts" }

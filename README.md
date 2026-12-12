@@ -5,7 +5,7 @@ A marketplace of mods that add a band above the chat box.
 | Plugin | What it shows |
 | --- | --- |
 | [quota-band](plugins/quota-band/README.md) | Your 5-hour and 7-day usage limits, plus the tokens and estimated cost of the current thread |
-| [pr-link-band](plugins/pr-link-band/README.md) | The related pull request as a link |
+| [pr-link-band](plugins/pr-link-band/README.md) | The related pull request and its ticket as links |
 
 ## Install
 
