@@ -8,6 +8,9 @@ type PrDetails = Pr & { body: string; closingIssuesReferences: { url: string; nu
 const currentPr = atom({ plugin: 'pr-link-band', key: 'pr' } as const, null)
 const currentTicket = atom({ plugin: 'pr-link-band', key: 'ticket' } as const, null)
 
+// The gap replaces a trailing space in the label, which the desktop app drops. Aligning to the top keeps the label level with the first line of a link that wraps.
+const ROW = { columnGap: 1, alignItems: 'flex-start' } as const
+
 const FIELDS = 'url,number,title,state,isDraft,body,closingIssuesReferences'
 const PR_URL = /https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+/g
 
@@ -117,13 +120,17 @@ export const register: Register = on => {
     return (
       <Box flexDirection="column" paddingLeft={2}>
         {ticket !== null && (
-          <Box>
-            <Text dimColor>Related ticket: </Text>
+          <Box {...ROW}>
+            <Box flexShrink={0}>
+              <Text dimColor>Related ticket:</Text>
+            </Box>
             <Link href={ticket.url}>{ticket.label}</Link>
           </Box>
         )}
-        <Box>
-          <Text dimColor>Related PR ({state}): </Text>
+        <Box {...ROW}>
+          <Box flexShrink={0}>
+            <Text dimColor>Related PR ({state}):</Text>
+          </Box>
           <Link href={pr.url}>{`#${pr.number} ${pr.title}`}</Link>
         </Box>
       </Box>

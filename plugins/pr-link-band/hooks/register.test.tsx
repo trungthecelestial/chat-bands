@@ -44,6 +44,11 @@ for (const c of CASES) {
       const shown = links.map(l => [l.props.href, l.text.slice(String(l.props.href).length)])
       const prLink = [PR.url, '#9 Add a band']
 
+      const labels = (await ui.findAll({ type: 'Text' })).map(t => t.text).filter(t => t.startsWith('Related'))
+      const rows = (await ui.findAll({ type: 'Box' })).filter(b => b.props.columnGap === 1 && b.props.alignItems === 'flex-start')
+
+      expect(labels).toEqual(c.url === null ? ['Related PR (open):'] : ['Related ticket:', 'Related PR (open):'])
+      expect(rows.length).toBe(labels.length)
       expect(shown).toEqual(c.url === null ? [prLink] : [[c.url, c.label], prLink])
       await ui.unmount()
     }
