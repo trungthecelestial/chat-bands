@@ -3,7 +3,7 @@ import type { EngineInterface, Register } from 'claude-code'
 
 import type { Pr, Ticket } from '../types'
 
-type PrDetails = Pr & { body: string; closingIssuesReferences: { url: string; number: number }[] }
+type PrDetails = Omit<Pr, 'isSessionPr'> & { body: string; closingIssuesReferences: { url: string; number: number }[] }
 
 const currentPr = atom({ plugin: 'pr-link-band', key: 'pr' } as const, null)
 const currentTicket = atom({ plugin: 'pr-link-band', key: 'ticket' } as const, null)
@@ -25,31 +25,81 @@ const SHORT_REF = /(?<![\w/#&.-])(?:(?:([\w-]+)\/)?([\w.-]+))?#(\d+)\b/g
 // Each short reference costs a `gh` call, so a description that lists many numbers does not hold up the row.
 const MAX_SHORT_REFS = 3
 
-// Finds the pull request to show: the current branch's own PR, else the one the conversation mentions most.
-const findPr = async ($: EngineInterface, cwd: string): Promise<PrDetails | null> => {
+type Entry = { type?: string; isMeta?: boolean; prUrl?: string; message?: { content?: string | { type: string; text?: string }[] } }
+
+const parseEntry = (line: string): Entry => {
+  try {
+    return (JSON.parse(line) as Entry | null) ?? {}
+  } catch {
+    return {}
+  }
+}
+
+// Returns what the user or Claude wrote in an entry. Command output and text the app adds are left out, since they can name pull requests the conversation is not about.
+const chatText = ({ type, isMeta, message }: Entry): string => {
+  if ((type !== 'user' && type !== 'assistant') || isMeta) {
+    return ''
+  }
+
+  const content = message?.content ?? ''
+
+  return typeof content === 'string' ? content : content.map(block => (block.type === 'text' ? (block.text ?? '') : '')).join('\n')
+}
+
+// Reads the pull requests a transcript names. `linked` holds those with a `pr-link` entry, which Claude Code adds for each one the session opens or works on, oldest first. `mentioned` is the one the chat names most.
+const readTranscript = (transcript: string) => {
+  const linked: string[] = []
+  const counts = new Map<string, number>()
+
+  for (const line of transcript.split('\n')) {
+    // Most lines name no pull request, and parsing a long transcript in full would hold up the row.
+    if (!line.includes('/pull/')) {
+      continue
+    }
+
+    const entry = parseEntry(line)
+
+    if (entry.type === 'pr-link' && entry.prUrl !== undefined) {
+      linked.push(entry.prUrl)
+    }
+
+    for (const url of chatText(entry).match(PR_URL) ?? []) {
+      counts.set(url, (counts.get(url) ?? 0) + 1)
+    }
+  }
+
+  return { linked, mentioned: [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] }
+}
+
+// Finds the pull request to show: the current branch's own PR, else the last one the session opened or worked on, else the one the chat mentions most.
+const findPr = async ($: EngineInterface, cwd: string): Promise<(PrDetails & Pick<Pr, 'isSessionPr'>) | null> => {
   const own = await $.process.run(['gh', 'pr', 'view', '--json', FIELDS], { cwd })
 
   if (own.exitCode === 0) {
-    return JSON.parse(own.stdout) as PrDetails
+    return { ...(JSON.parse(own.stdout) as PrDetails), isSessionPr: true }
   }
 
   const { transcriptPath } = await $.session.info()
-  const text = transcriptPath === '' ? '' : String(await $.fs.read(transcriptPath))
-  const counts = new Map<string, number>()
 
-  for (const url of text.match(PR_URL) ?? []) {
-    counts.set(url, (counts.get(url) ?? 0) + 1)
-  }
-
-  const best = [...counts.entries()].sort((a, b) => b[1] - a[1])[0]
-
-  if (best === undefined) {
+  if (transcriptPath === '') {
     return null
   }
 
-  const named = await $.process.run(['gh', 'pr', 'view', best[0], '--json', FIELDS], { cwd })
+  const { linked, mentioned } = readTranscript(String(await $.fs.read(transcriptPath)))
 
-  return named.exitCode === 0 ? (JSON.parse(named.stdout) as PrDetails) : null
+  for (const url of new Set([linked.at(-1), mentioned])) {
+    if (url === undefined) {
+      continue
+    }
+
+    const named = await $.process.run(['gh', 'pr', 'view', url, '--json', FIELDS], { cwd })
+
+    if (named.exitCode === 0) {
+      return { ...(JSON.parse(named.stdout) as PrDetails), isSessionPr: linked.includes(url) }
+    }
+  }
+
+  return null
 }
 
 // Looks up a GitHub issue. `gh issue view` also answers for a pull request's number, so the address it returns says which one it is.
@@ -122,9 +172,9 @@ const refresh = async ($: EngineInterface) => {
     const found = await findPr($, cwd)
 
     if (found !== null && found.url !== '') {
-      const { url, number, title, state, isDraft } = found
+      const { url, number, title, state, isDraft, isSessionPr } = found
 
-      pr = { url, number, title, state, isDraft }
+      pr = { url, number, title, state, isDraft, isSessionPr }
       ticket = await findTicket($, cwd, found)
     }
   } catch {
@@ -157,6 +207,13 @@ export const register: Register = on => {
       return next(e)
     }
 
+    // The desktop app lists the session's own pull requests in its activity panel, but not always one that is only mentioned, such as a PR under review.
+    const showPr = e.surface !== 'desktop' || !pr.isSessionPr
+
+    if (!showPr && ticket === null) {
+      return next(e)
+    }
+
     const { Box, Link, Text } = $.ui.resolve(e)
     const state = pr.isDraft ? 'draft' : pr.state.toLowerCase()
 
@@ -170,12 +227,14 @@ export const register: Register = on => {
             <Link href={ticket.url}>{ticket.label}</Link>
           </Box>
         )}
-        <Box {...ROW}>
-          <Box flexShrink={0}>
-            <Text dimColor>Related PR ({state}):</Text>
+        {showPr && (
+          <Box {...ROW}>
+            <Box flexShrink={0}>
+              <Text dimColor>Related PR ({state}):</Text>
+            </Box>
+            <Link href={pr.url}>{`#${pr.number} ${pr.title}`}</Link>
           </Box>
-          <Link href={pr.url}>{`#${pr.number} ${pr.title}`}</Link>
-        </Box>
+        )}
       </Box>
     )
   })

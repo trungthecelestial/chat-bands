@@ -56,14 +56,64 @@ for (const c of CASES) {
       const links = await ui.findAll({ type: 'Link' })
       // The kit writes a link's text as its address followed by its label.
       const shown = links.map(l => [l.props.href, l.text.slice(String(l.props.href).length)])
-      const prLink = [PR.url, `#9 ${c.pr.title ?? PR.title}`]
+      // The branch's own PR is in the desktop app's activity panel, so the band leaves it out there.
+      const prLinks = surface === 'desktop' ? [] : [[PR.url, `#9 ${c.pr.title ?? PR.title}`]]
+      const prLabels = surface === 'desktop' ? [] : ['Related PR (open):']
 
       const labels = (await ui.findAll({ type: 'Text' })).map(t => t.text).filter(t => t.startsWith('Related'))
       const rows = (await ui.findAll({ type: 'Box' })).filter(b => b.props.columnGap === 1 && b.props.alignItems === 'flex-start')
 
-      expect(labels).toEqual(c.url === null ? ['Related PR (open):'] : ['Related ticket:', 'Related PR (open):'])
+      expect(labels).toEqual(c.url === null ? prLabels : ['Related ticket:', ...prLabels])
       expect(rows.length).toBe(labels.length)
-      expect(shown).toEqual(c.url === null ? [prLink] : [[c.url, c.label], prLink])
+      expect(shown).toEqual(c.url === null ? prLinks : [[c.url, c.label], ...prLinks])
+      await ui.unmount()
+    }
+  })
+}
+
+const OTHER = 'https://github.com/o/r/pull/90'
+const MISSING = 'https://github.com/o/r/pull/404'
+
+const entry = (type: string, content: unknown, extra = {}) => JSON.stringify({ type, message: { content }, ...extra })
+const prompt = (url: string) => entry('user', `review ${url}`)
+const reply = (url: string) => entry('assistant', [{ type: 'text', text: `Reviewed ${url}` }])
+const output = (url: string) => entry('user', [{ type: 'tool_result', content: url }])
+const prLink = (url: string) => JSON.stringify({ type: 'pr-link', prUrl: url })
+
+const TRANSCRIPTS = [
+  { name: 'a PR under review', lines: [prompt(PR.url)], url: PR.url, onDesktop: true },
+  { name: 'the PR the chat names most', lines: [prompt(OTHER), prompt(PR.url), reply(PR.url)], url: PR.url, onDesktop: true },
+  { name: 'a PR the session opened', lines: [prompt(PR.url), prLink(PR.url)], url: PR.url, onDesktop: false },
+  { name: 'the opened PR over one named more often', lines: [prLink(PR.url), prompt(OTHER), reply(OTHER)], url: PR.url, onDesktop: false },
+  { name: 'the last PR the session opened', lines: [prLink(OTHER), prLink(PR.url)], url: PR.url, onDesktop: false },
+  { name: 'the named PR when the opened one is missing', lines: [prLink(MISSING), prompt(PR.url)], url: PR.url, onDesktop: true },
+  { name: 'the named PR over one in command output', lines: [output(OTHER), output(OTHER), prompt(PR.url)], url: PR.url, onDesktop: true },
+  { name: 'no PR that only command output names', lines: [output(PR.url), output(prLink(PR.url))], url: null, onDesktop: false },
+  { name: 'no PR that only text added by the app names', lines: [entry('user', PR.url, { isMeta: true })], url: null, onDesktop: false },
+  { name: 'a PR after a line that is not valid JSON', lines: [`{"cut off ${OTHER}`, prompt(PR.url)], url: PR.url, onDesktop: true },
+]
+
+for (const c of TRANSCRIPTS) {
+  test(`without a branch PR, the band finds ${c.name}`, async ($, on) => {
+    on('session.cwd', () => ({ value: '/' }))
+    on('session.start', (_, e) => ({ cwd: e.cwd }))
+    on('session.info', () => ({ value: { transcriptPath: '/t.jsonl' } }) as never)
+    on('fs.read', () => ({ value: c.lines.join('\n') }) as never)
+    // `gh pr view` without an address asks for the branch's PR, which does not exist here.
+    on('process.run', (_, e) => {
+      const url = String(e.argv[3])
+      const exitCode = url.startsWith('https://') && url !== MISSING ? 0 : 1
+
+      return { value: { exitCode, stdout: JSON.stringify({ ...PR, url }), stderr: '' } } as never
+    })
+
+    await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+
+    for (const surface of SURFACES) {
+      const ui = await $.ui.mount({ ...BAND, surface } as never)
+      const hrefs = (await ui.findAll({ type: 'Link' })).map(l => l.props.href)
+
+      expect(hrefs).toEqual(c.url === null || (surface === 'desktop' && !c.onDesktop) ? [] : [c.url])
       await ui.unmount()
     }
   })
