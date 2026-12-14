@@ -19,6 +19,12 @@ const PR_URL = /https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+/g
 const TICKET_URL =
   /https:\/\/(?:github\.com\/[\w.-]+\/[\w.-]+\/issues\/(\d+)|[\w-]+\.atlassian\.net\/browse\/([A-Z][A-Z0-9_]*-\d+)|linear\.app\/[\w-]+\/issue\/([A-Za-z][A-Za-z0-9]*-\d+)|(?:dev\.azure\.com\/[\w.%-]+|[\w-]+\.visualstudio\.com)\/[\w.%-]+\/_workitems\/edit\/(\d+))/
 
+// Matches `owner/repo#12`, `repo#12` and `#12`, capturing the owner, repository and number. The lookbehind skips a `#12` at the end of a web address.
+const SHORT_REF = /(?<![\w/#&.-])(?:(?:([\w-]+)\/)?([\w.-]+))?#(\d+)\b/g
+
+// Each short reference costs a `gh` call, so a description that lists many numbers does not hold up the row.
+const MAX_SHORT_REFS = 3
+
 // Finds the pull request to show: the current branch's own PR, else the one the conversation mentions most.
 const findPr = async ($: EngineInterface, cwd: string): Promise<PrDetails | null> => {
   const own = await $.process.run(['gh', 'pr', 'view', '--json', FIELDS], { cwd })
@@ -46,28 +52,65 @@ const findPr = async ($: EngineInterface, cwd: string): Promise<PrDetails | null
   return named.exitCode === 0 ? (JSON.parse(named.stdout) as PrDetails) : null
 }
 
-// Finds the PR's ticket: the first issue it closes, else the first ticket link in its description.
-const findTicket = async ($: EngineInterface, cwd: string, pr: PrDetails): Promise<Ticket | null> => {
-  const url = pr.closingIssuesReferences[0]?.url ?? pr.body.match(TICKET_URL)?.[0]
-  const match = url?.match(TICKET_URL)
+// Looks up a GitHub issue. `gh issue view` also answers for a pull request's number, so the address it returns says which one it is.
+const findIssue = async ($: EngineInterface, cwd: string, url: string): Promise<Ticket | null> => {
+  const issue = await $.process.run(['gh', 'issue', 'view', url, '--json', 'title,url,number'], { cwd })
 
-  if (url === undefined) {
+  if (issue.exitCode !== 0) {
     return null
   }
 
-  const issueNumber = pr.closingIssuesReferences[0]?.number ?? match?.[1]
+  const found = JSON.parse(issue.stdout) as { title: string; url: string; number: number }
 
-  if (issueNumber === undefined) {
-    const key = match?.[2] ?? match?.[3]?.toUpperCase()
+  return found.url.includes('/issues/') ? { url: found.url, label: `#${found.number} ${found.title}`.trim() } : null
+}
 
-    return { url, label: key ?? `#${match?.[4]}` }
+// Finds the first short reference in the text that is a real issue, since `#12` can also name a pull request or nothing at all.
+const findShortRef = async ($: EngineInterface, cwd: string, text: string, prUrl: string): Promise<Ticket | null> => {
+  const [, , , prOwner, prRepo] = prUrl.split('/')
+  const urls = [...text.matchAll(SHORT_REF)].map(
+    ([, owner = prOwner, repo = prRepo, number]) => `https://github.com/${owner}/${repo}/issues/${number}`,
+  )
+
+  for (const url of [...new Set(urls)].slice(0, MAX_SHORT_REFS)) {
+    const ticket = await findIssue($, cwd, url)
+
+    if (ticket !== null) {
+      return ticket
+    }
   }
 
-  // Only GitHub titles are fetched, since the other trackers would each need their own sign-in.
-  const issue = await $.process.run(['gh', 'issue', 'view', url, '--json', 'title'], { cwd })
-  const title = issue.exitCode === 0 ? (JSON.parse(issue.stdout) as { title: string }).title : ''
+  return null
+}
 
-  return { url, label: `#${issueNumber} ${title}`.trim() }
+// Finds the PR's ticket: the first issue it closes, else a short reference in its title, else a ticket link or then a short reference in its description.
+const findTicket = async ($: EngineInterface, cwd: string, pr: PrDetails): Promise<Ticket | null> => {
+  const closing = pr.closingIssuesReferences[0]
+
+  if (closing !== undefined) {
+    return (await findIssue($, cwd, closing.url)) ?? { url: closing.url, label: `#${closing.number}` }
+  }
+
+  const titled = await findShortRef($, cwd, pr.title, pr.url)
+
+  if (titled !== null) {
+    return titled
+  }
+
+  const link = pr.body.match(TICKET_URL)
+
+  if (link === null) {
+    return findShortRef($, cwd, pr.body, pr.url)
+  }
+
+  const [url, issueNumber, jiraKey, linearKey, workItem] = link
+
+  // Only GitHub titles are fetched, since the other trackers would each need their own sign-in.
+  if (issueNumber !== undefined) {
+    return (await findIssue($, cwd, url)) ?? { url, label: `#${issueNumber}` }
+  }
+
+  return { url, label: jiraKey ?? linearKey?.toUpperCase() ?? `#${workItem}` }
 }
 
 const refresh = async ($: EngineInterface) => {
