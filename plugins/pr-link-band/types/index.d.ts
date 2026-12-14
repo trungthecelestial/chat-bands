@@ -1,4 +1,4 @@
-export type Pr = { url: string; number: number; title: string; state: string; isDraft: boolean }
+export type Pr = { url: string; number: number; title: string; state: string; isDraft: boolean; isSessionPr: boolean }
 export type Ticket = { url: string; label: string }
 
 declare module 'claude-code' {
