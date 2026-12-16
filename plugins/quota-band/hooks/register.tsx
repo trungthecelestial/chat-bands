@@ -114,7 +114,7 @@ export const register: Register = (on, options) => {
           )
         })}
         {(hasTotals || hasCost) && (
-          <Box gap={2}>
+          <Box gap={3}>
             {hasTotals && (
               <Text wrap="truncate">
                 <Text bold>{fmt(total)}</Text>

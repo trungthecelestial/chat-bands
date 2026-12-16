@@ -1,6 +1,6 @@
 {
   "name": "quota-band",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Shows 5-hour and 7-day quota usage above the chat box",
   "types": "./types/index.d.ts",
   "userConfig": {
