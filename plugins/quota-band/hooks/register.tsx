@@ -28,7 +28,13 @@ const until = (iso: string | undefined) => {
 
 const LABELS: Record<string, string> = { five_hour: '5h', seven_day: '7d' }
 
-export const register: Register = on => {
+export const register: Register = (on, options) => {
+  const hidden = new Set<string>()
+  if (options.showFiveHour === false) hidden.add('five_hour')
+  if (options.showSevenDay === false) hidden.add('seven_day')
+  const showTokens = options.showTokens !== false
+  const showCost = options.showCost !== false
+
   on('session.start', async ($, e, next) => {
     try {
       const u = await $.session.usage()
@@ -63,8 +69,10 @@ export const register: Register = on => {
     const all = await read($, limits)
     const total = await read($, tokens)
     const usd = await read($, cost)
-    const shown = all.filter(l => LABELS[l.kind])
-    if (e.props.hasSurvey || (shown.length === 0 && total === 0)) return next(e)
+    const shown = all.filter(l => LABELS[l.kind] && !hidden.has(l.kind))
+    const hasTotals = showTokens && total > 0
+    const hasCost = showCost && usd > 0
+    if (e.props.hasSurvey || (shown.length === 0 && !hasTotals && !hasCost)) return next(e)
 
     const { Box, Text } = $.ui.resolve(e)
     return (
@@ -86,13 +94,15 @@ export const register: Register = on => {
             </Box>
           )
         })}
-        {total > 0 && (
+        {(hasTotals || hasCost) && (
           <Box gap={2}>
-            <Text wrap="truncate">
-              <Text bold>{fmt(total)}</Text>
-              <Text dimColor> tokens</Text>
-            </Text>
-            {usd > 0 && <Text color="#6fcf97" bold>${usd.toFixed(2)}</Text>}
+            {hasTotals && (
+              <Text wrap="truncate">
+                <Text bold>{fmt(total)}</Text>
+                <Text dimColor> tokens</Text>
+              </Text>
+            )}
+            {hasCost && <Text color="#6fcf97" bold>${usd.toFixed(2)}</Text>}
           </Box>
         )}
       </Box>

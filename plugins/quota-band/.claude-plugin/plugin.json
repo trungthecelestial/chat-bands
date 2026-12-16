@@ -1,1 +1,32 @@
-{ "name": "quota-band", "version": "0.1.1", "description": "Shows 5-hour and 7-day quota usage above the chat box", "types": "./types/index.d.ts" }
+{
+  "name": "quota-band",
+  "version": "0.2.0",
+  "description": "Shows 5-hour and 7-day quota usage above the chat box",
+  "types": "./types/index.d.ts",
+  "userConfig": {
+    "showFiveHour": {
+      "type": "boolean",
+      "title": "Show 5-hour limit",
+      "description": "Show the 5-hour usage bar.",
+      "default": true
+    },
+    "showSevenDay": {
+      "type": "boolean",
+      "title": "Show 7-day limit",
+      "description": "Show the 7-day usage bar.",
+      "default": true
+    },
+    "showTokens": {
+      "type": "boolean",
+      "title": "Show tokens",
+      "description": "Show the token count of the current thread.",
+      "default": true
+    },
+    "showCost": {
+      "type": "boolean",
+      "title": "Show cost",
+      "description": "Show the estimated cost of the current thread.",
+      "default": true
+    }
+  }
+}

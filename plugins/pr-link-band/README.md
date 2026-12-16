@@ -30,3 +30,12 @@ claude plugin install pr-link-band --marketplace trungthecelestial/chat-bands
 ```
 
 In the desktop app, where `/plugin` does not run: click + next to the prompt box, then Plugins, Add marketplace with `trungthecelestial/chat-bands`, then Add plugin.
+
+## Options
+
+Each row can be hidden. Set them when you install the plugin or in the config menu; both are on by default.
+
+| Option | Shows |
+| --- | --- |
+| `showPr` | The related pull request row |
+| `showTicket` | The related ticket row |

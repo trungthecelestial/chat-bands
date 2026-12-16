@@ -185,7 +185,7 @@ const refresh = async ($: EngineInterface) => {
   await update($, currentTicket, () => ticket)
 }
 
-export const register: Register = on => {
+export const register: Register = (on, options) => {
   // Runs at start and when a turn ends, since the branch can gain a PR and the conversation can name one.
   on('session.start', async ($, e, next) => {
     await refresh($)
@@ -208,9 +208,10 @@ export const register: Register = on => {
     }
 
     // The desktop app lists the session's own pull requests in its activity panel, but not always one that is only mentioned, such as a PR under review.
-    const showPr = e.surface !== 'desktop' || !pr.isSessionPr
+    const showPr = options.showPr !== false && (e.surface !== 'desktop' || !pr.isSessionPr)
+    const showTicket = options.showTicket !== false && ticket !== null
 
-    if (!showPr && ticket === null) {
+    if (!showPr && !showTicket) {
       return next(e)
     }
 
@@ -219,7 +220,7 @@ export const register: Register = on => {
 
     return (
       <Box flexDirection="column" paddingLeft={2}>
-        {ticket !== null && (
+        {showTicket && ticket !== null && (
           <Box {...ROW}>
             <Box flexShrink={0}>
               <Text dimColor>Related ticket:</Text>

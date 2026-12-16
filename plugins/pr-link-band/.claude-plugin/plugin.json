@@ -1,1 +1,20 @@
-{ "name": "pr-link-band", "version": "0.4.0", "description": "Shows the pull request for the current branch and its ticket as links above the chat box", "types": "./types/index.d.ts" }
+{
+  "name": "pr-link-band",
+  "version": "0.5.0",
+  "description": "Shows the pull request for the current branch and its ticket as links above the chat box",
+  "types": "./types/index.d.ts",
+  "userConfig": {
+    "showPr": {
+      "type": "boolean",
+      "title": "Show pull request",
+      "description": "Show the related pull request row.",
+      "default": true
+    },
+    "showTicket": {
+      "type": "boolean",
+      "title": "Show ticket",
+      "description": "Show the related ticket row.",
+      "default": true
+    }
+  }
+}
