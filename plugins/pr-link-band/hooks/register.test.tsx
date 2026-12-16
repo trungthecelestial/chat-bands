@@ -118,3 +118,29 @@ for (const c of TRANSCRIPTS) {
     }
   })
 }
+
+test('the links component draws the ticket and the PR in one row', async ($, on) => {
+  // Another band draws the component inside its own row, as quota-band does.
+  on('ui.render', { plugin: 'host', component: 'AbovePrompt' } as never, async ($: any, e: any) => {
+    const { Box } = $.ui.resolve(e)
+    return <Box>{await $.ui.render({ plugin: 'pr-link-band', component: 'links', props: {} })}</Box>
+  })
+
+  on('session.cwd', () => ({ value: '/' }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('process.run', (_, e) => {
+    const isIssue = e.argv[1] === 'issue'
+    const issue = { title: 'Show tickets', number: 7, url: ISSUE }
+    const stdout = JSON.stringify(isIssue ? issue : { ...PR, body: ISSUE })
+
+    return { value: { exitCode: 0, stdout, stderr: '' } } as never
+  })
+
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+
+  const ui = await $.ui.mount({ plugin: 'host', component: 'AbovePrompt', props: { hasSurvey: false }, surface: 'terminal' } as never)
+  const links = await ui.findAll({ type: 'Link' })
+
+  expect(links.map(l => String(l.props.href))).toEqual([ISSUE, PR.url])
+  await ui.unmount()
+})

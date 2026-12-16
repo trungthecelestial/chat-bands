@@ -35,6 +35,15 @@ export const register: Register = (on, options) => {
   const showTokens = options.showTokens !== false
   const showCost = options.showCost !== false
 
+  // What the row shows, and whether it shows every part (both bars, tokens and cost).
+  const layout = (all: Limit[], total: number, usd: number) => {
+    const shown = all.filter(l => LABELS[l.kind] && !hidden.has(l.kind))
+    const hasTotals = showTokens && total > 0
+    const hasCost = showCost && usd > 0
+
+    return { shown, hasTotals, hasCost, isFull: shown.length === Object.keys(LABELS).length && hasTotals && hasCost }
+  }
+
   on('session.start', async ($, e, next) => {
     try {
       const u = await $.session.usage()
@@ -65,16 +74,26 @@ export const register: Register = (on, options) => {
     return next(e)
   })
 
+  // pr-link-band's own row would repeat the links the quota row carries, so the list leaves it out then.
+  on('ui.render', { plugin: '*', component: 'AbovePromptList' }, async ($, e, next) => {
+    const rows = e.props.rows
+    if (!rows.some(r => r.plugin === 'quota-band') || !rows.some(r => r.plugin === 'pr-link-band')) return next(e)
+
+    const { isFull } = layout(await read($, limits), await read($, tokens), await read($, cost))
+
+    return next(isFull ? e : { ...e, props: { ...e.props, rows: rows.filter(r => r.plugin !== 'pr-link-band') } })
+  })
+
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     const all = await read($, limits)
     const total = await read($, tokens)
     const usd = await read($, cost)
-    const shown = all.filter(l => LABELS[l.kind] && !hidden.has(l.kind))
-    const hasTotals = showTokens && total > 0
-    const hasCost = showCost && usd > 0
+    const { shown, hasTotals, hasCost, isFull } = layout(all, total, usd)
     if (e.props.hasSurvey || (shown.length === 0 && !hasTotals && !hasCost)) return next(e)
 
     const { Box, Text } = $.ui.resolve(e)
+    // A row that lacks a part has room, so the pull request and ticket links join it (they are an empty Box when pr-link-band is not installed).
+    const links = isFull ? null : await $.ui.render({ plugin: 'pr-link-band', component: 'links', props: {} })
     return (
       <Box gap={3} flexWrap="nowrap" paddingX={2}>
         {shown.map(l => {
@@ -105,6 +124,7 @@ export const register: Register = (on, options) => {
             {hasCost && <Text color="#6fcf97" bold>${usd.toFixed(2)}</Text>}
           </Box>
         )}
+        {links}
       </Box>
     )
   })

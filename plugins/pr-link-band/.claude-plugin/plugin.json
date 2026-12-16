@@ -1,6 +1,6 @@
 {
   "name": "pr-link-band",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Shows the pull request for the current branch and its ticket as links above the chat box",
   "types": "./types/index.d.ts",
   "userConfig": {

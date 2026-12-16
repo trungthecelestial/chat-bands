@@ -1,5 +1,5 @@
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface, Register } from 'claude-code'
+import type { EngineInterface, PluginOptions, Register } from 'claude-code'
 
 import type { Pr, Ticket } from '../types'
 
@@ -185,6 +185,17 @@ const refresh = async ($: EngineInterface) => {
   await update($, currentTicket, () => ticket)
 }
 
+// What the options and the surface leave to show: the PR and the ticket, or null when there is nothing.
+const visibleParts = (options: PluginOptions, surface: string, pr: Pr | null, ticket: Ticket | null) => {
+  if (pr === null) return null
+  // The desktop app lists the session's own pull requests in its activity panel, but not always one that is only mentioned, such as a PR under review.
+  const showPr = options.showPr !== false && (surface !== 'desktop' || !pr.isSessionPr)
+  const shownTicket = options.showTicket !== false ? ticket : null
+  if (!showPr && shownTicket === null) return null
+
+  return { pr: showPr ? pr : null, ticket: shownTicket, state: pr.isDraft ? 'draft' : pr.state.toLowerCase() }
+}
+
 export const register: Register = (on, options) => {
   // Runs at start and when a turn ends, since the branch can gain a PR and the conversation can name one.
   on('session.start', async ($, e, next) => {
@@ -199,41 +210,62 @@ export const register: Register = (on, options) => {
     return next(e)
   })
 
-  on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
+  // The links drawn as one row, for another band to place inside its own (quota-band does when its row has room).
+  on('ui.render', { plugin: 'pr-link-band', component: 'links' }, async ($, e, next) => {
     const pr = await read($, currentPr)
     const ticket = await read($, currentTicket)
+    const parts = visibleParts(options, e.surface, pr, ticket)
+    const { Box, Link, Text } = $.ui.resolve(e)
 
-    if (e.props.hasSurvey || pr === null) {
+    if (parts === null) {
       return next(e)
     }
 
-    // The desktop app lists the session's own pull requests in its activity panel, but not always one that is only mentioned, such as a PR under review.
-    const showPr = options.showPr !== false && (e.surface !== 'desktop' || !pr.isSessionPr)
-    const showTicket = options.showTicket !== false && ticket !== null
+    return (
+      <Box columnGap={2} flexShrink={1} overflow="hidden">
+        {parts.ticket !== null && (
+          <Box {...ROW} flexShrink={0}>
+            <Text dimColor>Ticket:</Text>
+            <Link href={parts.ticket.url}>{parts.ticket.label}</Link>
+          </Box>
+        )}
+        {parts.pr !== null && (
+          <Box {...ROW} flexShrink={1}>
+            <Text dimColor>PR ({parts.state}):</Text>
+            <Link href={parts.pr.url}>{`#${parts.pr.number} ${parts.pr.title}`}</Link>
+          </Box>
+        )}
+      </Box>
+    )
+  })
 
-    if (!showPr && !showTicket) {
+  on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
+    const pr = await read($, currentPr)
+    const ticket = await read($, currentTicket)
+    const parts = visibleParts(options, e.surface, pr, ticket)
+
+    if (e.props.hasSurvey || parts === null) {
       return next(e)
     }
 
     const { Box, Link, Text } = $.ui.resolve(e)
-    const state = pr.isDraft ? 'draft' : pr.state.toLowerCase()
 
     return (
       <Box flexDirection="column" paddingLeft={2}>
-        {showTicket && ticket !== null && (
+        {parts.ticket !== null && (
           <Box {...ROW}>
             <Box flexShrink={0}>
               <Text dimColor>Related ticket:</Text>
             </Box>
-            <Link href={ticket.url}>{ticket.label}</Link>
+            <Link href={parts.ticket.url}>{parts.ticket.label}</Link>
           </Box>
         )}
-        {showPr && (
+        {parts.pr !== null && (
           <Box {...ROW}>
             <Box flexShrink={0}>
-              <Text dimColor>Related PR ({state}):</Text>
+              <Text dimColor>Related PR ({parts.state}):</Text>
             </Box>
-            <Link href={pr.url}>{`#${pr.number} ${pr.title}`}</Link>
+            <Link href={parts.pr.url}>{`#${parts.pr.number} ${parts.pr.title}`}</Link>
           </Box>
         )}
       </Box>

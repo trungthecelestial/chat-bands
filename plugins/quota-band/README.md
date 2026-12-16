@@ -30,3 +30,7 @@ Each part of the band can be hidden. Set them when you install the plugin or in 
 | `showSevenDay` | The 7-day limit bar |
 | `showTokens` | The token count of the current thread |
 | `showCost` | The estimated cost of the current thread |
+
+## With pr-link-band
+
+When the band lacks a part (a hidden option, no subscription limits, no tokens yet), it has room to spare. If [pr-link-band](../pr-link-band/README.md) is installed, the pull request and ticket links join this row and pr-link-band's own row is left out. While the band shows every part, the links keep their own row.
