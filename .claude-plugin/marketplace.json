@@ -1,7 +1,7 @@
 {
   "name": "chat-bands",
   "description": "Mods that add a band above the chat box",
-  "owner": { "name": "trungthecelestial" },
+  "owner": { "name": "Phạm Viết Trung" },
   "plugins": [
     { "name": "quota-band", "source": "./plugins/quota-band" },
     { "name": "pr-link-band", "source": "./plugins/pr-link-band" }
